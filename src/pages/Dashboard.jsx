@@ -2,7 +2,7 @@
 import API_URL from "../api";
 import { motion } from "framer-motion";
 import Members from "./Members";
-import Payments from "./payments.jsx";
+import Payments from "./Payments.jsx";
 import Trainers from "./Trainers";
 import Settings from "./Settings";
 import Enquiries from "./Enquiries";
