@@ -2,9 +2,10 @@
 import API_URL from "../api";
 import { motion } from "framer-motion";
 import Members from "./Members";
-import Payments from "./Payments.jsx";
+import Payments from "./payments.jsx";
 import Trainers from "./Trainers";
 import Settings from "./Settings";
+import Enquiries from "./Enquiries";
 import { useState, useEffect } from "react";
 import {
   LayoutDashboard,
@@ -15,6 +16,7 @@ import {
   LogOut,
   Menu,
   X,
+  MessageSquare,
 } from "lucide-react";
 
 function Dashboard() {
@@ -119,6 +121,13 @@ function Dashboard() {
           >
             <CreditCard size={18} /> Payments
           </a>
+
+          <a
+  className={activePage === "Enquiries" ? "active" : ""}
+  onClick={() => changePage("Enquiries")}
+>
+  <MessageSquare size={18} /> Enquiries
+</a>
 
           <a
             className={activePage === "Trainers" ? "active" : ""}
@@ -244,6 +253,7 @@ function Dashboard() {
         {activePage === "Payments" && <Payments />}
         {activePage === "Trainers" && <Trainers />}
         {activePage === "Settings" && <Settings />}
+        {activePage === "Enquiries" && <Enquiries />}
       </main>
     </div>
   );
