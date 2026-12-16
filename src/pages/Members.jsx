@@ -18,9 +18,28 @@ const getDateKey = (date) => {
   return String(date).slice(0, 10);
 };
 
-const isMemberExpired = (expiryDate) => {
-  return getDateKey(expiryDate) < getLocalToday();
+
+const getExpiryStatus = (expiryDate) => {
+  const expiry = getDateKey(expiryDate);
+  const today = getLocalToday();
+
+  if (expiry < today) return "Expired";
+
+  const [year, month, day] = today.split("-").map(Number);
+  const sevenDaysLater = new Date(year, month - 1, day + 7);
+
+  const limit =
+    `${sevenDaysLater.getFullYear()}-${String(sevenDaysLater.getMonth() + 1).padStart(2, "0")}-${String(sevenDaysLater.getDate()).padStart(2, "0")}`;
+
+  if (expiry <= limit) return "Expiring Soon";
+
+  return "Active";
 };
+
+const isMemberExpired = (expiryDate) => {
+  return getExpiryStatus(expiryDate) === "Expired";
+};
+
 
 function Members({ initialFilter = "All" }) {
   const [search, setSearch] = useState("");
@@ -47,6 +66,10 @@ function Members({ initialFilter = "All" }) {
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [renewingMember, setRenewingMember] = useState(null);
+const [renewalPlan, setRenewalPlan] = useState("Monthly");
+const [renewing, setRenewing] = useState(false);
+const [renewalError, setRenewalError] = useState("");
 
   // AUTOMATIC EXPIRY DATE
   useEffect(() => {
@@ -182,6 +205,57 @@ function Members({ initialFilter = "All" }) {
     }
   };
 
+
+  // RENEW MEMBERSHIP
+  const handleRenewMembership = async (e) => {
+    e.preventDefault();
+
+    if (!renewingMember) return;
+
+    setRenewing(true);
+    setRenewalError("");
+
+    try {
+      const token = localStorage.getItem("equinoxToken");
+
+      const response = await fetch(
+        `${API_URL}/api/members/${renewingMember._id}/renew`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            membershipPlan: renewalPlan,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to renew membership");
+      }
+
+      setMembers((previous) =>
+        previous.map((member) =>
+          member._id === renewingMember._id
+            ? data.member
+            : member
+        )
+      );
+
+      setRenewingMember(null);
+      setRenewalPlan("Monthly");
+    } catch (err) {
+      setRenewalError(err.message);
+    } finally {
+      setRenewing(false);
+    }
+  };
+
+
   // DELETE MEMBER
   const handleDeleteMember = async () => {
     if (!memberToDelete) return;
@@ -217,29 +291,101 @@ function Members({ initialFilter = "All" }) {
   };
 
   // FILTER MEMBERS
+  
+  // FILTER MEMBERS
   const filteredMembers = members.filter((member) => {
     const matchesSearch =
       member.fullName.toLowerCase().includes(search.toLowerCase()) ||
       member.phone.includes(search);
 
-    const expired = isMemberExpired(member.expiryDate);
+    const status = getExpiryStatus(member.expiryDate);
 
     const matchesStatus =
       statusFilter === "All" ||
-      (statusFilter === "Expired" && expired) ||
-      (statusFilter === "Active" && !expired);
+      statusFilter === status;
 
     return matchesSearch && matchesStatus;
   });
 
   const activeCount = members.filter(
-    (member) => !isMemberExpired(member.expiryDate)
+    (member) => getExpiryStatus(member.expiryDate) === "Active"
   ).length;
 
-  const expiredCount = members.length - activeCount;
+  const expiringSoonCount = members.filter(
+    (member) => getExpiryStatus(member.expiryDate) === "Expiring Soon"
+  ).length;
+
+  const expiredCount = members.filter(
+    (member) => getExpiryStatus(member.expiryDate) === "Expired"
+  ).length;
 
   return (
     <div className="members-page">
+
+      {/* RENEW MEMBERSHIP DIALOG */}
+      {renewingMember && (
+        <div className="member-form-overlay">
+          <div className="member-form-card">
+            <div className="member-form-heading">
+              <div>
+                <span className="dashboard-eyebrow">
+                  EQUINOX / MEMBERSHIP
+                </span>
+
+                <h2>RENEW MEMBERSHIP<span>.</span></h2>
+
+                <p>
+                  Renew membership for{" "}
+                  <strong>{renewingMember.fullName}</strong>.
+                </p>
+              </div>
+
+              <button
+                className="close-form-button"
+                onClick={() => setRenewingMember(null)}
+                disabled={renewing}
+              >
+                ×
+              </button>
+            </div>
+
+            <form
+              className="member-form"
+              onSubmit={handleRenewMembership}
+            >
+              <label>CURRENT EXPIRY DATE</label>
+              <input
+                type="date"
+                value={getDateKey(renewingMember.expiryDate)}
+                readOnly
+              />
+
+              <label>NEW MEMBERSHIP PLAN</label>
+              <select
+                value={renewalPlan}
+                onChange={(e) => setRenewalPlan(e.target.value)}
+              >
+                <option value="Monthly">Monthly</option>
+                <option value="Quarterly">Quarterly</option>
+                <option value="Annual">Annual</option>
+              </select>
+
+              {renewalError && (
+                <p className="login-error">{renewalError}</p>
+              )}
+
+              <button
+                type="submit"
+                className="save-member-button"
+                disabled={renewing}
+              >
+                {renewing ? "RENEWING..." : "CONFIRM RENEWAL"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
 
       {/* DELETE CONFIRMATION */}
       {showDeleteConfirm && memberToDelete && (
@@ -487,6 +633,11 @@ function Members({ initialFilter = "All" }) {
           <h2>{activeCount}</h2>
         </div>
 
+<div className="member-stat">
+  <span>EXPIRING SOON</span>
+  <h2>{expiringSoonCount}</h2>
+</div>
+
         <div className="member-stat">
           <span>EXPIRED MEMBERSHIPS</span>
           <h2>{expiredCount}</h2>
@@ -497,12 +648,14 @@ function Members({ initialFilter = "All" }) {
       <div className="members-list">
         <div className="members-list-header">
           <h2>
-            {statusFilter === "Expired"
-              ? "EXPIRED MEMBERS"
-              : statusFilter === "Active"
-              ? "ACTIVE MEMBERS"
-              : "ALL MEMBERS"}
-          </h2>
+  {statusFilter === "Expired"
+    ? "EXPIRED MEMBERS"
+    : statusFilter === "Expiring Soon"
+    ? "EXPIRING SOON"
+    : statusFilter === "Active"
+    ? "ACTIVE MEMBERS"
+    : "ALL MEMBERS"}
+</h2>
 
           <div className="member-search">
             <Search size={17} />
@@ -516,14 +669,15 @@ function Members({ initialFilter = "All" }) {
           </div>
 
           <select
-            className="member-filter-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="All">All Members</option>
-            <option value="Active">Active Members</option>
-            <option value="Expired">Expired Members</option>
-          </select>
+  className="member-filter-select"
+  value={statusFilter}
+  onChange={(e) => setStatusFilter(e.target.value)}
+>
+  <option value="All">All Members</option>
+  <option value="Active">Active Members</option>
+  <option value="Expiring Soon">Expiring Soon</option>
+  <option value="Expired">Expired Members</option>
+</select>
         </div>
       </div>
 
@@ -559,7 +713,7 @@ function Members({ initialFilter = "All" }) {
         )}
 
         {!loading && !error && filteredMembers.map((member) => {
-          const expired = isMemberExpired(member.expiryDate);
+          const status = getExpiryStatus(member.expiryDate);
 
           return (
             <div className="member-row" key={member._id}>
@@ -568,13 +722,27 @@ function Members({ initialFilter = "All" }) {
               <span>{member.membershipPlan}</span>
 
               <span
-                className={`member-status ${
-                  expired ? "expired" : "active"
-                }`}
-              >
-                {expired ? "EXPIRED" : "ACTIVE"}
-              </span>
+  className={`member-status ${
+    status === "Expired"
+      ? "expired"
+      : status === "Expiring Soon"
+      ? "expiring-soon"
+      : "active"
+  }`}
+>
+  {status.toUpperCase()}
+</span>
 
+<button
+  className="renew-member-button"
+  onClick={() => {
+    setRenewingMember(member);
+    setRenewalPlan(member.membershipPlan || "Monthly");
+    setRenewalError("");
+  }}
+>
+  RENEW
+</button>
               <button
                 className="edit-member-button"
                 onClick={() => handleEditMember(member)}
